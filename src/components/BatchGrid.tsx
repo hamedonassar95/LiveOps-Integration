@@ -1,5 +1,14 @@
 import React, { useState } from 'react';
-import { Sparkles, Layers, Image as ImageIcon, Loader2, Archive, Check } from 'lucide-react';
+import {
+  Sparkles,
+  Layers,
+  Image as ImageIcon,
+  Loader2,
+  Archive,
+  Check,
+  Play,
+  AlertCircle,
+} from 'lucide-react';
 import JSZip from 'jszip';
 import { Wallpaper, AspectRatio } from '../types.ts';
 import { WallpaperCard } from './WallpaperCard.tsx';
@@ -9,6 +18,7 @@ interface BatchGridProps {
   isLoading: boolean;
   aspectRatio: AspectRatio;
   onOpenFullscreen: (index: number) => void;
+  onStartSlideshow?: () => void;
   onRemix: (wallpaper: Wallpaper) => void;
   currentPrompt?: string;
   favoriteIds?: Set<string>;
@@ -20,41 +30,55 @@ export const BatchGrid: React.FC<BatchGridProps> = ({
   isLoading,
   aspectRatio,
   onOpenFullscreen,
+  onStartSlideshow,
   onRemix,
   currentPrompt,
   favoriteIds,
   onToggleFavorite,
 }) => {
   const [isZipping, setIsZipping] = useState<boolean>(false);
+  const [zipProgress, setZipProgress] = useState<number>(0);
   const [zipSuccess, setZipSuccess] = useState<boolean>(false);
+  const [zipError, setZipError] = useState<string | null>(null);
 
   const handleDownloadAllZip = async () => {
     if (!wallpapers || wallpapers.length === 0 || isZipping) return;
     setIsZipping(true);
+    setZipProgress(0);
+    setZipError(null);
+    setZipSuccess(false);
 
     try {
       const zip = new JSZip();
       const folderName = `vibepaper-${(currentPrompt || 'wallpapers')
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
-        .slice(0, 30)}`;
+        .replace(/^-|-$/g, '')
+        .slice(0, 30) || 'batch'}`;
       const folder = zip.folder(folderName) || zip;
 
-      // Add each wallpaper image to the ZIP
+      let addedCount = 0;
+
+      // Add each wallpaper image to the ZIP with live progress updates
       for (let i = 0; i < wallpapers.length; i++) {
         const wp = wallpapers[i];
         const filename = `variation-${wp.variationIndex || i + 1}.png`;
 
         if (wp.imageUrl.startsWith('data:')) {
-          // Extract base64
           const base64Data = wp.imageUrl.split(',')[1];
           folder.file(filename, base64Data, { base64: true });
+          addedCount += 1;
         } else {
-          // Fetch remote image
           const resp = await fetch(wp.imageUrl);
+          if (!resp.ok) {
+            throw new Error(`Failed to fetch variation #${wp.variationIndex || i + 1} (HTTP ${resp.status}).`);
+          }
           const blob = await resp.blob();
           folder.file(filename, blob);
+          addedCount += 1;
         }
+
+        setZipProgress(addedCount);
       }
 
       // Add info metadata file
@@ -73,22 +97,30 @@ Generated: ${new Date().toLocaleString()}
         compressionOptions: { level: 6 },
       });
 
-      // Trigger download
+      // Trigger download and release object URL
+      const objectUrl = URL.createObjectURL(content);
       const link = document.createElement('a');
-      link.href = URL.createObjectURL(content);
+      link.href = objectUrl;
       link.download = `${folderName}-batch.zip`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
 
       setZipSuccess(true);
       setTimeout(() => setZipSuccess(false), 2500);
-    } catch (err) {
+    } catch (err: unknown) {
       console.error('Failed to create ZIP:', err);
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'Could not bundle one or more wallpapers into a ZIP file.';
+      setZipError(message);
     } finally {
       setIsZipping(false);
     }
   };
+
   // If loading, show 4 animated placeholder cards
   if (isLoading) {
     return (
@@ -163,43 +195,76 @@ Generated: ${new Date().toLocaleString()}
   return (
     <div className="w-full space-y-3">
       {/* Batch Header */}
-      <div className="flex items-center justify-between px-1">
-        <div className="flex items-center space-x-2">
-          <Layers className="w-4 h-4 text-violet-400" />
-          <h2 className="text-sm font-semibold text-white tracking-wide">
-            4 Variations Ready
+      <div className="flex items-center justify-between gap-2 px-1">
+        <div className="flex items-center space-x-2 min-w-0">
+          <Layers className="w-4 h-4 text-violet-400 shrink-0" />
+          <h2 className="text-sm font-semibold text-white tracking-wide truncate">
+            {wallpapers.length} Variations Ready
           </h2>
         </div>
 
-        {/* Download All as ZIP button */}
-        <button
-          onClick={handleDownloadAllZip}
-          disabled={isZipping}
-          title="Download all 4 wallpapers as a compressed ZIP file"
-          className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-all shadow-md active:scale-95 ${
-            zipSuccess
-              ? 'bg-emerald-600 text-white border-emerald-400 shadow-emerald-500/25'
-              : 'bg-gradient-to-r from-violet-600/30 to-fuchsia-600/30 hover:from-violet-600/50 hover:to-fuchsia-600/50 text-violet-200 border-violet-500/40'
-          }`}
-        >
-          {isZipping ? (
-            <>
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              <span>Zipping (0/4)...</span>
-            </>
-          ) : zipSuccess ? (
-            <>
-              <Check className="w-3.5 h-3.5" />
-              <span>Downloaded ZIP!</span>
-            </>
-          ) : (
-            <>
-              <Archive className="w-3.5 h-3.5 text-violet-300" />
-              <span>Download All (ZIP)</span>
-            </>
+        <div className="flex items-center space-x-1.5 shrink-0">
+          {/* Launch Fullscreen Slideshow button */}
+          {onStartSlideshow && wallpapers.length > 1 && (
+            <button
+              type="button"
+              onClick={onStartSlideshow}
+              title="Play auto-advancing fullscreen slideshow"
+              className="flex items-center space-x-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border border-white/15 bg-neutral-900/90 hover:bg-neutral-800 text-neutral-100 transition-all shadow-md active:scale-95"
+            >
+              <Play className="w-3 h-3 fill-current text-fuchsia-400" />
+              <span>Slideshow</span>
+            </button>
           )}
-        </button>
+
+          {/* Download All as ZIP button */}
+          <button
+            type="button"
+            onClick={handleDownloadAllZip}
+            disabled={isZipping}
+            title={`Download all ${wallpapers.length} wallpapers as a compressed ZIP file`}
+            className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-all shadow-md active:scale-95 ${
+              zipSuccess
+                ? 'bg-emerald-600 text-white border-emerald-400 shadow-emerald-500/25'
+                : 'bg-gradient-to-r from-violet-600/30 to-fuchsia-600/30 hover:from-violet-600/50 hover:to-fuchsia-600/50 text-violet-200 border-violet-500/40'
+            }`}
+          >
+            {isZipping ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>
+                  Zipping ({zipProgress}/{wallpapers.length})...
+                </span>
+              </>
+            ) : zipSuccess ? (
+              <>
+                <Check className="w-3.5 h-3.5" />
+                <span>Downloaded ZIP!</span>
+              </>
+            ) : (
+              <>
+                <Archive className="w-3.5 h-3.5 text-violet-300" />
+                <span className="hidden sm:inline">Download All (ZIP)</span>
+                <span className="sm:hidden">ZIP</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
+
+      {zipError && (
+        <div className="flex items-center space-x-2 p-2.5 rounded-2xl bg-rose-950/40 border border-rose-500/30 text-rose-200 text-xs text-left">
+          <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+          <span className="flex-1">{zipError}</span>
+          <button
+            type="button"
+            onClick={() => setZipError(null)}
+            className="text-rose-300 hover:text-white text-[11px] font-semibold"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* 2x2 Grid of Variations */}
       <div className="grid grid-cols-2 gap-3 sm:gap-4">
@@ -243,7 +308,9 @@ Generated: ${new Date().toLocaleString()}
           {isZipping ? (
             <>
               <Loader2 className="w-4 h-4 animate-spin" />
-              <span>Compressing ZIP...</span>
+              <span>
+                Zipping ({zipProgress}/{wallpapers.length})...
+              </span>
             </>
           ) : zipSuccess ? (
             <>

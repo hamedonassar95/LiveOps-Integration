@@ -18,4 +18,10 @@ googleAuthProvider.addScope('https://www.googleapis.com/auth/drive.file');
 // Workspace Google Forms scopes for feedback and wallpaper vibe polls
 googleAuthProvider.addScope('https://www.googleapis.com/auth/forms.body');
 googleAuthProvider.addScope('https://www.googleapis.com/auth/forms.responses.readonly');
-
+// Workspace Google Chat scopes for browsing spaces, reading messages, and sharing wallpaper prompts
+const GOOGLE_CHAT_SCOPES = [
+  'https://www.googleapis.com/auth/chat.spaces.readonly',
+  'https://www.googleapis.com/auth/chat.messages.readonly',
+  'https://www.googleapis.com/auth/chat.messages.create',
+];
+GOOGLE_CHAT_SCOPES.forEach((scope) => googleAuthProvider.addScope(scope));

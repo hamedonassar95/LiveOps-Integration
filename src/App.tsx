@@ -28,6 +28,7 @@ import {
   User as UserIcon,
   FileText,
   Globe,
+  MessageSquare,
 } from 'lucide-react';
 
 import { Wallpaper, WallpaperBatch, GenerationSettings, AspectRatio, ImageSize } from './types.ts';
@@ -40,6 +41,7 @@ import { ChatStylistDrawer } from './components/ChatStylistDrawer.tsx';
 import { GitHubOpenSourceHub, OpenSourceTemplate } from './components/GitHubOpenSourceHub.tsx';
 import { LiveVoiceModal } from './components/LiveVoiceModal.tsx';
 import { GoogleFormsModal } from './components/GoogleFormsModal.tsx';
+import { GoogleChatModal } from './components/GoogleChatModal.tsx';
 import { HistoryDrawer } from './components/HistoryDrawer.tsx';
 import { SearchGroundingModal } from './components/SearchGroundingModal.tsx';
 import { useAuth } from './context/AuthContext.tsx';
@@ -47,6 +49,7 @@ import {
   saveWallpaperToFirestore,
   removeWallpaperFromFirestore,
   subscribeToSavedWallpapers,
+  testFirestoreConnection,
 } from './lib/firestore.ts';
 
 
@@ -212,6 +215,7 @@ export default function App() {
   // Fullscreen Viewer State
   const [fullscreenIndex, setFullscreenIndex] = useState<number | null>(null);
   const [isFullscreenOpen, setIsFullscreenOpen] = useState<boolean>(false);
+  const [startSlideshow, setStartSlideshow] = useState<boolean>(false);
 
   // Remix reference image
   const [referenceWallpaper, setReferenceWallpaper] = useState<Wallpaper | null>(null);
@@ -241,11 +245,20 @@ export default function App() {
   // Google Forms Workspace Modal
   const [showGoogleFormsModal, setShowGoogleFormsModal] = useState<boolean>(false);
 
+  // Google Chat Workspace Modal
+  const [showGoogleChatModal, setShowGoogleChatModal] = useState<boolean>(false);
+  const [chatTargetWallpaper, setChatTargetWallpaper] = useState<Wallpaper | null>(null);
+
   // Google Search Grounding Studio Modal (gemini-3.8-flash with googleSearch)
   const [showSearchGrounding, setShowSearchGrounding] = useState<boolean>(false);
 
   // 3D Studio Showcase
   const [threeDWallpaper, setThreeDWallpaper] = useState<Wallpaper | null>(null);
+
+  // Verify Firestore connectivity once on boot
+  useEffect(() => {
+    void testFirestoreConnection();
+  }, []);
 
 
 
@@ -559,7 +572,16 @@ export default function App() {
 
   // Open Fullscreen Modal on Image Tap
   const handleOpenFullscreen = (index: number) => {
+    setStartSlideshow(false);
     setFullscreenIndex(index);
+    setIsFullscreenOpen(true);
+  };
+
+  // Open Fullscreen directly in auto-playing slideshow mode
+  const handleStartSlideshow = () => {
+    if (currentBatch.length === 0) return;
+    setStartSlideshow(true);
+    setFullscreenIndex(0);
     setIsFullscreenOpen(true);
   };
 
@@ -665,6 +687,19 @@ export default function App() {
             >
               <FileText className="w-3.5 h-3.5 text-violet-400" />
               <span className="hidden sm:inline">Forms</span>
+            </button>
+
+            {/* Google Chat Workspace Button */}
+            <button
+              onClick={() => {
+                setChatTargetWallpaper(null);
+                setShowGoogleChatModal(true);
+              }}
+              className="flex items-center space-x-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-neutral-900/80 hover:bg-emerald-950/50 border border-emerald-500/25 text-emerald-300 hover:text-emerald-200 transition-colors"
+              title="Google Chat - Share wallpapers with your Workspace spaces"
+            >
+              <MessageSquare className="w-3.5 h-3.5 text-emerald-400" />
+              <span className="hidden sm:inline">Chat</span>
             </button>
 
             {/* 3D Phone Studio */}
@@ -930,6 +965,7 @@ export default function App() {
             isLoading={isLoading}
             aspectRatio={settings.aspectRatio}
             onOpenFullscreen={handleOpenFullscreen}
+            onStartSlideshow={handleStartSlideshow}
             onRemix={handleRemix}
             currentPrompt={vibeInput}
             favoriteIds={favoriteIds}
@@ -952,10 +988,18 @@ export default function App() {
           wallpapers={currentBatch}
           currentIndex={fullscreenIndex}
           isOpen={isFullscreenOpen}
-          onClose={() => setIsFullscreenOpen(false)}
+          autoStartSlideshow={startSlideshow}
+          onClose={() => {
+            setIsFullscreenOpen(false);
+            setStartSlideshow(false);
+          }}
           onSelectIndex={(newIdx) => setFullscreenIndex(newIdx)}
           onRemix={handleRemix}
           onOpen3DStudio={(wp) => setThreeDWallpaper(wp)}
+          onShareToChat={(wp) => {
+            setChatTargetWallpaper(wp);
+            setShowGoogleChatModal(true);
+          }}
           favoriteIds={favoriteIds}
           onToggleFavorite={handleToggleFavorite}
         />
@@ -998,6 +1042,15 @@ export default function App() {
         isOpen={showGoogleFormsModal}
         onClose={() => setShowGoogleFormsModal(false)}
         currentPrompt={vibeInput}
+      />
+
+      {/* Google Chat Modal */}
+      <GoogleChatModal
+        isOpen={showGoogleChatModal}
+        onClose={() => setShowGoogleChatModal(false)}
+        currentPrompt={vibeInput}
+        currentBatch={currentBatch}
+        selectedWallpaper={chatTargetWallpaper}
       />
 
       {/* History & Library Drawer (with Visual Calendar & Date-Grouped Timeline) */}
