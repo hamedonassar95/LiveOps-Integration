@@ -5,7 +5,7 @@ import {
   deleteDoc,
   onSnapshot,
   query,
-  orderBy,
+  limit,
   getDocFromServer,
 } from 'firebase/firestore';
 import { db, auth } from './firebase.ts';
@@ -65,7 +65,7 @@ export async function testFirestoreConnection(): Promise<boolean> {
 
 // Save a wallpaper to the user's Firestore subcollection
 export async function saveWallpaperToFirestore(userId: string, wallpaper: Wallpaper): Promise<void> {
-  const safeWallpaperId = wallpaper.id.replace(/[^a-zA-Z0-9_\-]/g, '_');
+  const safeWallpaperId = wallpaper.id.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 128);
   const path = `users/${userId}/savedWallpapers/${safeWallpaperId}`;
 
   try {
@@ -74,7 +74,7 @@ export async function saveWallpaperToFirestore(userId: string, wallpaper: Wallpa
       id: safeWallpaperId,
       userId,
       imageUrl: wallpaper.imageUrl,
-      prompt: wallpaper.prompt || 'VibePaper aesthetic wallpaper',
+      prompt: (wallpaper.prompt || 'VibePaper aesthetic wallpaper').slice(0, 4000),
       aspectRatio: wallpaper.aspectRatio || '9:16',
       imageSize: wallpaper.imageSize || '2K',
       model: wallpaper.model || 'gemini-3-pro-image-preview',
@@ -106,7 +106,7 @@ export function subscribeToSavedWallpapers(
   onError?: (error: any) => void
 ) {
   const path = `users/${userId}/savedWallpapers`;
-  const q = query(collection(db, 'users', userId, 'savedWallpapers'));
+  const q = query(collection(db, 'users', userId, 'savedWallpapers'), limit(100));
 
   return onSnapshot(
     q,
