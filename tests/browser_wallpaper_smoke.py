@@ -1,13 +1,22 @@
 """Exercise the built UI in Chromium with a deterministic, offline image fixture."""
 import base64
 import pathlib
+import struct
+import zlib
 
 from playwright.sync_api import expect, sync_playwright
 
 ORIGIN = "http://127.0.0.1:4173"
 PROMPT = "Deterministic violet wallpaper"
-PNG = base64.b64decode(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR0kAAAAASUVORK5CYII="
+def png_chunk(name, data):
+    return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
+
+
+PNG = (
+    b"\x89PNG\r\n\x1a\n"
+    + png_chunk(b"IHDR", struct.pack(">IIBBBBB", 90, 160, 8, 2, 0, 0, 0))
+    + png_chunk(b"IDAT", zlib.compress((b"\x00" + b"\x60\x20\xa0" * 90) * 160))
+    + png_chunk(b"IEND", b"")
 )
 IMAGE = "data:image/png;base64," + base64.b64encode(PNG).decode("ascii")
 
@@ -42,12 +51,18 @@ def main():
         page = context.new_page()
         page.goto(ORIGIN, wait_until="domcontentloaded")
         generate = page.get_by_role("button", name="Generate 4 Variations (9:16)")
+        prompt_field = page.get_by_placeholder("e.g. rainy cyberpunk", exact=False)
+        prompt_field.fill("")
         expect(generate).to_be_disabled()
-        page.get_by_placeholder("e.g. rainy cyberpunk", exact=False).fill(PROMPT)
+        prompt_field.fill(PROMPT)
         generate.click()
         images = page.get_by_role("img", name=PROMPT, exact=True)
         expect(images).to_have_count(4)
         expect(images.first).to_be_visible()
+        page.wait_for_function("""() => [...document.images].filter(
+            image => image.alt === 'Deterministic violet wallpaper' && image.naturalWidth === 90
+        ).length >= 1""")
+        images.first.hover()
         assert requests and len(requests) == 1, requests
         assert requests[0]["prompt"] == PROMPT and requests[0]["count"] == 4
         with page.expect_download() as event:
