@@ -37,6 +37,25 @@ jobs:
       - name: Build frontend
         run: bun run build
 
+      - name: Install browser test runner
+        if: github.event_name == 'pull_request'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/vibepaper-e2e"
+          "$RUNNER_TEMP/vibepaper-e2e/bin/pip" install playwright==1.52.0
+          "$RUNNER_TEMP/vibepaper-e2e/bin/python" -m playwright install --with-deps chromium
+
+      - name: Exercise wallpaper preview and download
+        if: github.event_name == 'pull_request'
+        run: |
+          bun node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 4173 --strictPort > "$RUNNER_TEMP/vibepaper-preview.log" 2>&1 &
+          preview_pid=$!
+          trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
+          if ! curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:4173/ > /dev/null; then
+            cat "$RUNNER_TEMP/vibepaper-preview.log"
+            exit 1
+          fi
+          "$RUNNER_TEMP/vibepaper-e2e/bin/python" tests/browser_wallpaper_smoke.py
+
       - name: Send main build metadata to Devobs (optional)
         if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         env:
